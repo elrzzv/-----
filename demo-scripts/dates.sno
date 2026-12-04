@@ -1,26 +1,12 @@
-* Date format and Gregorian calendar validation, years 0001-9999.
+* Strict shape DD.MM.YYYY, not a calendar validator.
         &TRIM = 0
         &ANCHOR = 1
         DIGIT = ANY('0123456789')
         DATE = POS(0) ((DIGIT DIGIT) . DAY) '.'
 +              ((DIGIT DIGIT) . MONTH) '.'
 +              ((DIGIT DIGIT DIGIT DIGIT) . YEAR) RPOS(0)
-READ    LINE = INPUT                             :F(END)
-        LINE DATE                                :F(BAD)
-        EQ(YEAR,0)                               :S(BAD)
-        LT(MONTH,1)                              :S(BAD)
-        GT(MONTH,12)                             :S(BAD)
-        LT(DAY,1)                                :S(BAD)
-        MAXDAY = 31
-        EQ(MONTH,2)                              :S(FEB)
-        MONTH ('04' | '06' | '09' | '11')         :S(SHORT) F(CHECK)
-SHORT   MAXDAY = 30                              :(CHECK)
-FEB     MAXDAY = 28
-        EQ(REMDR(YEAR,400),0)                    :S(LEAP)
-        EQ(REMDR(YEAR,100),0)                    :S(CHECK)
-        EQ(REMDR(YEAR,4),0)                      :S(LEAP) F(CHECK)
-LEAP    MAXDAY = 29
-CHECK   GT(DAY,MAXDAY)                           :S(BAD)
-        OUTPUT = YEAR ', ' MONTH ', ' DAY         :(READ)
-BAD     OUTPUT = 'ERROR'                          :(READ)
+READ    LINE = INPUT                            :F(END)
+        LINE DATE                               :F(BAD)
+        OUTPUT = YEAR ', ' MONTH ', ' DAY        :(READ)
+BAD     OUTPUT = 'ERROR'                         :(READ)
 END
