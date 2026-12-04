@@ -1,13 +1,12 @@
 """Independent recursive descent, stack evaluator, deterministic corpus and logs."""
 from pathlib import Path
-import hashlib, json, platform, random, shutil, subprocess, sys
+import argparse, hashlib, json, os, platform, random, subprocess, sys
 from datetime import datetime, timezone
 
-BASE = Path(__file__).resolve().parent
-RESULTS = BASE.parent / 'результаты'
+BASE=Path(__file__).resolve().parents[1]
+RUNTIME=BASE/'среды'/'refal-bootstrap'
+SNO=BASE/'среды/snobol4-windows/SNOBOL4/2.3.5/bin/snobol4.exe'
 ATOMS='0123456789xy'
-SNOBOL_BATCH_SIZE = 1024
-WINDOWS_HEAP_CORRUPTION = 0xC0000374
 
 def parse(s):
     pos=0
@@ -88,85 +87,32 @@ def corpus():
     return [('fixed',s) for s in fixed]+[('exhaustive',s) for row in by_n for s in row]+[('random',s) for s in generated]+[('mutation',s) for s in mutated]+[('deep',s) for s in deep]
 
 def commands():
-    refal = BASE / 'transform.exe'
-    if not refal.is_file():
-        raise RuntimeError('Сначала соберите transform.exe по команде из README.md.')
-    snobol = shutil.which('snobol4')
-    if snobol is None:
-        raise RuntimeError('Добавьте папку с snobol4.exe в PATH. См. README.md.')
-    return {'refal': [str(refal)], 'snobol4': [snobol, '-b', str(BASE / 'transform.sno')]}
+    return {'refal':[str(BASE/'программы/transform.exe')],
+            'snobol4':[str(SNO),'-b',str(BASE/'программы/transform.sno')]}
 
-def execute(cmd, lines, timeout=120):
-    return subprocess.run(
-        cmd, input=('\n'.join(lines) + '\n').encode('ascii'),
-        capture_output=True, timeout=timeout, cwd=BASE,
-    )
-
-
-def checked_output(cmd, lines, p):
+def run(cmd,lines,timeout=120):
+    p=subprocess.run(cmd,input=('\n'.join(lines)+'\n').encode('ascii'),stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=timeout,cwd=BASE)
     if p.returncode:
-        diag = RESULTS / 'runtime_diagnostics'
-        diag.mkdir(parents=True, exist_ok=True)
+        diag=BASE/'служебное/runtime_diagnostics';diag.mkdir(exist_ok=True)
         (diag/'failed_stdout.bin').write_bytes(p.stdout)
         (diag/'failed_stderr.bin').write_bytes(p.stderr)
         n=len(p.stdout.splitlines())
         (diag/'failed.json').write_text(json.dumps({'command':cmd,'returncode':p.returncode,'hex':hex(p.returncode),'output_lines':n,'input_count':len(lines),'near_inputs':lines[max(0,n-2):n+3]},ensure_ascii=False,indent=2),encoding='utf-8')
-        raise RuntimeError(
-            f'{Path(cmd[0]).name}: код 0x{p.returncode & 0xFFFFFFFF:08X}, '
-            f'ответов {n} из {len(lines)}. Диагностика: {diag / "failed.json"}'
-        )
+        raise RuntimeError((p.returncode,n,p.stderr.decode(errors='replace')))
     out=p.stdout.decode('ascii').splitlines()
     if len(out)!=len(lines): raise AssertionError(f'{cmd}: expected {len(lines)} lines, got {len(out)}, stderr={p.stderr[:400]!r}, first={out[:5]}')
     return out,p.stderr.decode(errors='replace')
 
-
-def run(cmd, lines):
-    return checked_output(cmd, lines, execute(cmd, lines))
-
-
-def run_corpus(name, cmd, lines, recoveries):
-    if name != 'snobol4':
-        return run(cmd, lines)
-
-    answers = []
-    diagnostics = []
-
-    def run_batch(start, stop):
-        batch = lines[start:stop]
-        for attempt in range(3 if len(batch) == 1 else 1):
-            result = execute(cmd, batch)
-            if result.returncode & 0xFFFFFFFF != WINDOWS_HEAP_CORRUPTION:
-                output, stderr = checked_output(cmd, batch, result)
-                answers.extend(output)
-                if stderr:
-                    diagnostics.append(stderr)
-                return
-            recoveries.append({'start': start, 'size': len(batch), 'attempt': attempt + 1})
-
-        # При сбое отбрасываем весь вывод и повторяем вход меньшими пакетами.
-        if len(batch) == 1:
-            checked_output(cmd, batch, result)
-        middle = (start + stop) // 2
-        run_batch(start, middle)
-        run_batch(middle, stop)
-
-    for start in range(0, len(lines), SNOBOL_BATCH_SIZE):
-        run_batch(start, min(start + SNOBOL_BATCH_SIZE, len(lines)))
-    return answers, ''.join(diagnostics)
-
 def main():
-    out = RESULTS
-    commands_by_language = commands()
-    snobol_command = commands_by_language['snobol4'][:-1]
+    out=BASE/'результаты'; out.mkdir(exist_ok=True)
     rows=corpus(); inputs=[s for _,s in rows]
+    (out/'inputs.json').write_text(json.dumps(rows,ensure_ascii=False,indent=2),encoding='utf-8')
     parsed=[]
     for s in inputs:
         try: parsed.append(parse(s))
         except ValueError: parsed.append(None)
     results={}; errors={}
-    recoveries = {'corpus': [], 'idempotence': []}
-    for name, cmd in commands_by_language.items():
-        results[name], errors[name] = run_corpus(name, cmd, inputs, recoveries['corpus'])
+    for name,cmd in commands().items(): results[name],errors[name]=run(cmd,inputs)
     failures=[]; logs=[]
     environments=[(-2,3),(0,0),(1,-1),(4,2),(7,-5)]
     golden={'x':'x\tx','0':'0\t0','(x+0)':'x\tx','(0+x)':'x\tx',
@@ -197,44 +143,52 @@ def main():
         if problems: failures.append(rec)
     # Idempotence is verified by another actual batch execution of each language.
     valid_outputs=[results['refal'][i].split('\t')[0] for i,t in enumerate(parsed) if t is not None]
-    for name,cmd in commands_by_language.items():
-        repeated,_=run_corpus(name, cmd, valid_outputs, recoveries['idempotence'])
+    for name,cmd in commands().items():
+        repeated,_=run(cmd,valid_outputs)
         expected=[results[name][i] for i,t in enumerate(parsed) if t is not None]
         if repeated!=expected: failures.append({'idempotence':name})
-    dates=['08.01.2026','31.06.2026','29.02.1900','00.00.0000','8.01.2026','08.1.2026','08/01/2026','08.01.2026x','',' 08.01.2026']
-    date_out,_=run([*snobol_command, str(BASE / 'dates.sno')],dates)
-    date_expected=['2026, 01, 08','2026, 06, 31','1900, 02, 29','0000, 00, 00']+['ERROR']*6
+    date_cases = [
+        ('08.01.2026', '2026, 01, 08'),
+        ('31.06.2026', 'ERROR'),
+        ('29.02.1900', 'ERROR'),
+        ('29.02.2000', '2000, 02, 29'),
+        ('29.02.2024', '2024, 02, 29'),
+        ('29.02.2026', 'ERROR'),
+        ('00.00.0000', 'ERROR'),
+        ('01.01.0000', 'ERROR'),
+        ('01.01.0001', '0001, 01, 01'),
+        ('31.12.9999', '9999, 12, 31'),
+        ('30.04.2026', '2026, 04, 30'),
+        ('31.04.2026', 'ERROR'),
+        ('01.13.2026', 'ERROR'),
+        ('00.01.2026', 'ERROR'),
+        ('8.01.2026', 'ERROR'),
+        ('08.1.2026', 'ERROR'),
+        ('08/01/2026', 'ERROR'),
+        ('08.01.2026x', 'ERROR'),
+        ('', 'ERROR'),
+        (' 08.01.2026', 'ERROR'),
+        ('08.01.2026 ', 'ERROR'),
+    ]
+    dates = [s for s, _ in date_cases]
+    date_expected = [a for _, a in date_cases]
+    date_out,_=run([str(SNO),'-b',str(BASE/'программы/dates.sno')],dates)
     if date_out!=date_expected: raise AssertionError(('date oracle mismatch',date_out))
-    assignment=subprocess.run([*snobol_command, str(BASE / 'assignments.sno')],capture_output=True,timeout=10)
-    if assignment.returncode or assignment.stdout.decode('ascii').splitlines()!=['conditional=old','immediate=a']: raise AssertionError('assignment example')
-    if failures:
-        raise SystemExit(f'Ошибок проверки: {len(failures)}. Первые случаи: {failures[:3]}')
-
-    out.mkdir(exist_ok=True)
-    (out/'inputs.json').write_text(json.dumps(rows,ensure_ascii=False,indent=2),encoding='utf-8')
     (out/'dates.json').write_text(json.dumps(list(zip(dates,date_out)),ensure_ascii=False,indent=2),encoding='utf-8')
+    assignment=subprocess.run([str(SNO),'-b',str(BASE/'программы/assignments.sno')],capture_output=True,timeout=10)
+    if assignment.stdout.decode('ascii').splitlines()!=['conditional=old','immediate=a']: raise AssertionError('assignment example')
     (out/'assignments.txt').write_bytes(assignment.stdout)
     with (out/'checks.jsonl').open('w',encoding='utf-8') as f:
         for r in logs: f.write(json.dumps(r,ensure_ascii=False)+'\n')
-    groups = {group: {'total': 0, 'valid': 0} for group, _ in rows}
-    for (group, _), tree in zip(rows, parsed):
-        groups[group]['total'] += 1
-        groups[group]['valid'] += tree is not None
-    hashes={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in BASE.iterdir() if p.suffix in ['.ref','.sno','.exe','.dll']}
+    groups={g:{'total':sum(k==g for k,s in rows),'valid':sum(k==g and t is not None for (k,s),t in zip(rows,parsed))} for g,_ in rows}
+    hashes={p.name:hashlib.sha256(p.read_bytes()).hexdigest() for p in (BASE/'программы').glob('*') if p.suffix in ['.ref','.sno','.exe','.dll']}
     summary={'utc':datetime.now(timezone.utc).isoformat(),'python':sys.version,'os':platform.platform(),
              'groups':groups,'total':len(rows),'unique_inputs':len(set(inputs)),
              'valid':sum(t is not None for t in parsed),'invalid':sum(t is None for t in parsed),
              'semantic_assignments_per_valid':len(environments),'idempotence_per_language':len(valid_outputs),
-             'failures':len(failures),'failure_examples':failures[:10],'stderr':errors,'snobol4_heap_retries':recoveries,'snobol4_sha256':hashlib.sha256(Path(snobol_command[0]).read_bytes()).hexdigest(),
-             'sha256':hashes}
+             'failures':len(failures),'failure_examples':failures[:10],'stderr':errors,'sha256':hashes}
     (out/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding='utf-8')
     print(json.dumps({k:summary[k] for k in ['groups','total','valid','invalid','failures']},ensure_ascii=False,indent=2))
-    retries = sum(map(len, recoveries.values()))
-    if retries:
-        print(f'SNOBOL4: повторов после 0xC0000374 — {retries}. Подробности в summary.json.')
+    if failures: raise SystemExit(1)
 
-if __name__ == '__main__':
-    try:
-        main()
-    except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
-        raise SystemExit(f'Проверка прервана. {error}') from None
+if __name__=='__main__': main()
