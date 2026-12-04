@@ -1,0 +1,41 @@
+* The same transformation using recursive SNOBOL4 string patterns.
+        &TRIM = 0
+        &ANCHOR = 1
+        &FULLSCAN = 1
+        &STLIMIT = -1
+        ATOM = ANY('0123456789xy')
+        E = ATOM | '(' *E ANY('+*') *E ')'
+        WHOLE = POS(0) E RPOS(0)
+        SPLIT = POS(0) '(' (*E . L) (ANY('+*') . OP)
++               (*E . R) ')' RPOS(0)
+        DEFINE('SIMP(S)L,R,OP')
+        DEFINE('POST(S)L,R,OP')                   :(READ)
+
+READ    S = INPUT                               :F(END)
+        S WHOLE                                 :F(BAD)
+        RESULT = SIMP(S)
+        OUTPUT = RESULT CHAR(9) POST(RESULT)      :(READ)
+BAD     OUTPUT = 'ERROR'                         :(READ)
+
+SIMP    S POS(0) ATOM RPOS(0)                    :S(SATOM)
+        S SPLIT                                 :F(FRETURN)
+        L = SIMP(L)
+        R = SIMP(R)
+        IDENT(OP, '+')                          :S(SADD)
+        IDENT(R, '0')                           :S(SZERO)
+        IDENT(L, '0')                           :S(SZERO)
+        IDENT(R, '1')                           :S(SLEFT)
+        IDENT(L, '1')                           :S(SRIGHT) F(SBUILD)
+SADD    IDENT(R, '0')                           :S(SLEFT)
+        IDENT(L, '0')                           :S(SRIGHT) F(SBUILD)
+SZERO   SIMP = '0'                              :(RETURN)
+SLEFT   SIMP = L                                :(RETURN)
+SRIGHT  SIMP = R                                :(RETURN)
+SBUILD  SIMP = '(' L OP R ')'                    :(RETURN)
+SATOM   SIMP = S                                :(RETURN)
+
+POST    S POS(0) ATOM RPOS(0)                    :S(PATOM)
+        S SPLIT                                 :F(FRETURN)
+        POST = POST(L) ' ' POST(R) ' ' OP         :(RETURN)
+PATOM   POST = S                                :(RETURN)
+END

@@ -1,0 +1,68 @@
+/* Formal expression transformer. Refal-5 subset, Refal-5-lambda 3.3.1. */
+$ENTRY Go { = <Read-Lines <Card>>; }
+
+Read-Lines {
+  0 = ;
+  e.Line = <Prout <Process e.Line>> <Read-Lines <Card>>;
+}
+
+/* Parse returns (OK tree) remainder, or (ERROR). */
+Parse {
+  '(' e.Rest = <After-Left <Parse e.Rest>>;
+  s.A e.Rest, '0123456789xy' : e.Before s.A e.After
+    = (OK s.A) e.Rest;
+  e.Other = (ERROR);
+}
+
+After-Left {
+  (OK t.Left) s.Op e.Rest, '+*' : e.Before s.Op e.After
+    = <After-Right s.Op t.Left <Parse e.Rest>>;
+  e.Other = (ERROR);
+}
+
+After-Right {
+  s.Op t.Left (OK t.Right) ')' e.Rest
+    = (OK (s.Op t.Left t.Right)) e.Rest;
+  e.Other = (ERROR);
+}
+
+Process {
+  e.Line, <Parse e.Line> : (OK t.Tree) = <Emit <Simplify t.Tree>>;
+  e.Other = 'ERROR';
+}
+
+Simplify {
+  ('+' t.Left t.Right)
+    = <Add-Simple <Simplify t.Left> <Simplify t.Right>>;
+  ('*' t.Left t.Right)
+    = <Mul-Simple <Simplify t.Left> <Simplify t.Right>>;
+  s.Atom = s.Atom;
+}
+
+Add-Simple {
+  t.Left '0' = <Prout 'TRACE R1: ' <Infix ('+' t.Left '0')> ' -> ' <Infix t.Left>> t.Left;
+  '0' t.Right = <Prout 'TRACE R2: ' <Infix ('+' '0' t.Right)> ' -> ' <Infix t.Right>> t.Right;
+  t.Left t.Right = ('+' t.Left t.Right);
+}
+
+Mul-Simple {
+  t.Left '0' = <Prout 'TRACE R3: ' <Infix ('*' t.Left '0')> ' -> ' <Infix '0'>> '0';
+  '0' t.Right = <Prout 'TRACE R4: ' <Infix ('*' '0' t.Right)> ' -> ' <Infix '0'>> '0';
+  t.Left '1' = <Prout 'TRACE R5: ' <Infix ('*' t.Left '1')> ' -> ' <Infix t.Left>> t.Left;
+  '1' t.Right = <Prout 'TRACE R6: ' <Infix ('*' '1' t.Right)> ' -> ' <Infix t.Right>> t.Right;
+  t.Left t.Right = ('*' t.Left t.Right);
+}
+
+Emit { t.Tree = <Infix t.Tree> '\t' <Postfix t.Tree>; }
+
+Infix {
+  (s.Op t.Left t.Right)
+    = '(' <Infix t.Left> s.Op <Infix t.Right> ')';
+  s.Atom = s.Atom;
+}
+
+Postfix {
+  (s.Op t.Left t.Right)
+    = <Postfix t.Left> ' ' <Postfix t.Right> ' ' s.Op;
+  s.Atom = s.Atom;
+}

@@ -1,0 +1,11 @@
+* Conditional vs immediate assignment when a later component fails.
+        &ANCHOR = 1
+        CONDITIONAL = 'old'
+        IMMEDIATE = 'old'
+        SUBJECT = 'abc'
+        SUBJECT POS(0) ('a' . CONDITIONAL) 'z' RPOS(0) :S(BUG)
+        OUTPUT = 'conditional=' CONDITIONAL
+        SUBJECT POS(0) ('a' $ IMMEDIATE) 'z' RPOS(0)   :S(BUG)
+        OUTPUT = 'immediate=' IMMEDIATE                  :(END)
+BUG     OUTPUT = 'UNEXPECTED MATCH'
+END

@@ -1,0 +1,12 @@
+* Strict shape DD.MM.YYYY, not a calendar validator.
+        &TRIM = 0
+        &ANCHOR = 1
+        DIGIT = ANY('0123456789')
+        DATE = POS(0) ((DIGIT DIGIT) . DAY) '.'
++              ((DIGIT DIGIT) . MONTH) '.'
++              ((DIGIT DIGIT DIGIT DIGIT) . YEAR) RPOS(0)
+READ    LINE = INPUT                            :F(END)
+        LINE DATE                               :F(BAD)
+        OUTPUT = YEAR ', ' MONTH ', ' DAY        :(READ)
+BAD     OUTPUT = 'ERROR'                         :(READ)
+END
