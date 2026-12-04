@@ -201,9 +201,32 @@ def main():
         repeated,_=run_corpus(name, cmd, valid_outputs, recoveries['idempotence'])
         expected=[results[name][i] for i,t in enumerate(parsed) if t is not None]
         if repeated!=expected: failures.append({'idempotence':name})
-    dates=['08.01.2026','31.06.2026','29.02.1900','00.00.0000','8.01.2026','08.1.2026','08/01/2026','08.01.2026x','',' 08.01.2026']
+    date_cases = [
+        ('08.01.2026', '2026, 01, 08'),
+        ('31.06.2026', 'ERROR'),
+        ('29.02.1900', 'ERROR'),
+        ('29.02.2000', '2000, 02, 29'),
+        ('29.02.2024', '2024, 02, 29'),
+        ('29.02.2026', 'ERROR'),
+        ('00.00.0000', 'ERROR'),
+        ('01.01.0000', 'ERROR'),
+        ('01.01.0001', '0001, 01, 01'),
+        ('31.12.9999', '9999, 12, 31'),
+        ('30.04.2026', '2026, 04, 30'),
+        ('31.04.2026', 'ERROR'),
+        ('01.13.2026', 'ERROR'),
+        ('00.01.2026', 'ERROR'),
+        ('8.01.2026', 'ERROR'),
+        ('08.1.2026', 'ERROR'),
+        ('08/01/2026', 'ERROR'),
+        ('08.01.2026x', 'ERROR'),
+        ('', 'ERROR'),
+        (' 08.01.2026', 'ERROR'),
+        ('08.01.2026 ', 'ERROR'),
+    ]
+    dates = [s for s, _ in date_cases]
+    date_expected = [a for _, a in date_cases]
     date_out,_=run([*snobol_command, str(BASE / 'dates.sno')],dates)
-    date_expected=['2026, 01, 08','2026, 06, 31','1900, 02, 29','0000, 00, 00']+['ERROR']*6
     if date_out!=date_expected: raise AssertionError(('date oracle mismatch',date_out))
     assignment=subprocess.run([*snobol_command, str(BASE / 'assignments.sno')],capture_output=True,timeout=10)
     if assignment.returncode or assignment.stdout.decode('ascii').splitlines()!=['conditional=old','immediate=a']: raise AssertionError('assignment example')
